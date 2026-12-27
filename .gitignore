@@ -223,4 +223,5 @@ __marimo__/
 .streamlit/secrets.toml
 
 #specific
-models/
+data/*
+!data/alphabet_landmarks.csv
