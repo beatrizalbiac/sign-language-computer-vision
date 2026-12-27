@@ -225,3 +225,4 @@ __marimo__/
 #specific
 data/*
 !data/alphabet_landmarks.csv
+!data/webcam_test/
