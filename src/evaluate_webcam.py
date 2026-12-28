@@ -4,10 +4,12 @@ from sklearn.metrics import accuracy_score, classification_report, ConfusionMatr
 
 from landmarks import create_landmarker, detect_hands, PROJECT_DIR
 from classifier import load_classifier, predict_letter
+from cnn_classifier import load_cnn, predict_letter_cnn
 from image_io import read_image
 
 TEST_DIR = os.path.join(PROJECT_DIR, "data", "webcam_test")
 IMAGES_DIR = os.path.join(PROJECT_DIR, "report", "images")
+MODELS = ["keypoints", "cnn"]
 
 
 def save_confusion_matrix(y_true, y_pred, title, file_name):
@@ -20,16 +22,25 @@ def save_confusion_matrix(y_true, y_pred, title, file_name):
     plt.close(fig)
 
 
+def print_results(title, y_true, y_pred, no_hand=None):
+    print(f"\n{title}")
+    print("Images:", len(y_true))
+    if no_hand is not None:
+        print("No hand detected:", no_hand)
+    print(f"Accuracy: {accuracy_score(y_true, y_pred):.3f}")
+
+
 landmarker = create_landmarker(num_hands=1, video_mode=False)
-model = load_classifier()
+keypoint_model = load_classifier()
+cnn = load_cnn()
 
 all_true = []
-all_pred = []
+all_pred = {m: [] for m in MODELS}
 
 # evaluate each person separately
 for person in sorted(os.listdir(TEST_DIR)):
     y_true = []
-    y_pred = []
+    y_pred = {m: [] for m in MODELS}
     no_hand = 0
 
     for letter in sorted(os.listdir(os.path.join(TEST_DIR, person))):
@@ -40,36 +51,43 @@ for person in sorted(os.listdir(TEST_DIR)):
 
             y_true.append(letter)
             if len(hands) == 0:
-                y_pred.append("no hand")  # counts as an error
+                # no hand counts as an error for both models
                 no_hand += 1
-            else:
-                # the saved images are not mirrored, so mirror=False here
-                predicted, confidence = predict_letter(model, hands[0], mirror=False)
-                y_pred.append(predicted)
+                for m in MODELS:
+                    y_pred[m].append("no hand")
+                continue
 
-    print(f"\nResults for {person}")
-    print("Images:", len(y_true))
-    print("No hand detected:", no_hand)
-    print(f"Accuracy: {accuracy_score(y_true, y_pred):.3f}")
-    print(classification_report(y_true, y_pred, zero_division=0))
+            # the saved images are not mirrored, so mirror=False here
+            predicted, _ = predict_letter(keypoint_model, hands[0], mirror=False)
+            y_pred["keypoints"].append(predicted)
 
-    save_confusion_matrix(
-        y_true, y_pred,
-        f"Keypoint classifier - webcam test ({person})",
-        f"webcam_confusion_matrix_keypoints_{person}.png")
+            predicted, _ = predict_letter_cnn(cnn, img, hands[0])
+            y_pred["cnn"].append(predicted if predicted else "no hand")
+
+    # skip people whose folders are still empty
+    if len(y_true) == 0:
+        print(f"\nNo images for {person}, skipped")
+        continue
+
+    for m in MODELS:
+        print_results(f"Results for {person} - {m}", y_true, y_pred[m], no_hand)
+        print(classification_report(y_true, y_pred[m], zero_division=0))
+        save_confusion_matrix(
+            y_true, y_pred[m],
+            f"{m} - webcam test ({person})",
+            f"webcam_confusion_matrix_{m}_{person}.png")
+        all_pred[m] += y_pred[m]
 
     all_true += y_true
-    all_pred += y_pred
 
 landmarker.close()
 
 # all people together
-print("\nResults for all people")
-print("Images:", len(all_true))
-print(f"Accuracy: {accuracy_score(all_true, all_pred):.3f}")
+for m in MODELS:
+    print_results(f"Results for all people - {m}", all_true, all_pred[m])
+    save_confusion_matrix(
+        all_true, all_pred[m],
+        f"{m} - webcam test (all)",
+        f"webcam_confusion_matrix_{m}_all.png")
 
-save_confusion_matrix(
-    all_true, all_pred,
-    "Keypoint classifier - webcam test (all)",
-    "webcam_confusion_matrix_keypoints_all.png")
-print("Confusion matrices saved")
+print("\nConfusion matrices saved")
