@@ -226,3 +226,5 @@ __marimo__/
 data/*
 !data/alphabet_landmarks.csv
 !data/webcam_test/
+!data/sign_sequences.npz
+!data/sign_sequences_log.csv
